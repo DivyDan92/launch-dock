@@ -12,6 +12,11 @@ on:
 permissions:
   contents: write
 
+# One release at a time, in order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: windows-latest
@@ -22,7 +27,8 @@ jobs:
         shell: pwsh
         run: |
           [xml]$p = Get-Content src/LaunchDock/LaunchDock.csproj
-          $v = ($p.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          $v = @($p.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Couldn't read a version like 1.2.0 from LaunchDock.csproj (got '$v')" }
           "tag=v$v" >> $env:GITHUB_OUTPUT
           "version=$v" >> $env:GITHUB_OUTPUT
       - name: Already released?
