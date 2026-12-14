@@ -16,6 +16,27 @@ public static class Install
     public static bool IsInstalledCopy =>
         string.Equals(Path.GetFullPath(CurrentExe), Path.GetFullPath(InstalledExe), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Copies this exe to the install folder and refreshes the shortcuts. Used by updates.</summary>
+    public static bool CopyToInstallDir()
+    {
+        try
+        {
+            Directory.CreateDirectory(InstallDir);
+            for (int i = 0; ; i++)
+            {
+                try { File.Copy(CurrentExe, InstalledExe, true); break; }
+                catch (IOException) when (i < 30) { Thread.Sleep(500); }
+            }
+            CreateShortcuts(InstalledExe);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Update install failed: " + ex.Message);
+            return false;
+        }
+    }
+
     public static bool TryInstallAndRelaunch()
     {
         try

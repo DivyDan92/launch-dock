@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Threading;
 
 namespace LaunchDock;
 
@@ -125,11 +126,22 @@ public static class Updater
         else if (answer == MessageBoxResult.No && !fromButton) { Store.S.SkippedVersion = r.Tag; Store.Save(); }
     }
 
-    /// <summary>Downloads the new exe, starts it, and quits. The new exe waits for this one to close, then installs itself over it.</summary>
+    /// <summary>
+    /// Downloads the new exe with a progress window, starts it, and quits. The new exe waits for this one
+    /// to close, installs itself over it and reopens Launch Dock (see <see cref="FinishInstall"/>).
+    /// </summary>
     public static async Task InstallAsync(Release r)
     {
         if (Busy) return;
         Busy = true;
+        App.SettingsWin?.Close();
+        App.Dock.HideLauncher();
+        var win = new UpdateWindow($"Updating to Launch Dock {r.Version.ToString(3)}");
+        using var cts = new CancellationTokenSource();
+        win.CancelRequested += () => cts.Cancel();
+        win.Set("Starting download…", 0, canCancel: true);
+        App.Dock.Modal++;
+        win.Show();
         try
         {
             var dir = Path.Combine(Store.LocalDir, "update");
@@ -137,34 +149,97 @@ public static class Updater
             Directory.CreateDirectory(dir);
             var exe = Path.Combine(dir, "LaunchDock.exe");
             var download = r.IsZip ? Path.Combine(dir, "update.zip") : exe;
-            using (var resp = await Http.GetAsync(r.AssetUrl, HttpCompletionOption.ResponseHeadersRead))
+            using (var resp = await Http.GetAsync(r.AssetUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token))
             {
                 resp.EnsureSuccessStatusCode();
+                long? total = resp.Content.Headers.ContentLength;
+                await using var src = await resp.Content.ReadAsStreamAsync(cts.Token);
                 await using var fs = File.Create(download);
-                await resp.Content.CopyToAsync(fs);
+                var buf = new byte[81920];
+                long got = 0;
+                var lastUi = DateTime.MinValue;
+                int n;
+                while ((n = await src.ReadAsync(buf, cts.Token)) > 0)
+                {
+                    await fs.WriteAsync(buf.AsMemory(0, n), cts.Token);
+                    got += n;
+                    if ((DateTime.UtcNow - lastUi).TotalMilliseconds > 100)
+                    {
+                        lastUi = DateTime.UtcNow;
+                        win.Set(total is > 0
+                            ? $"Downloading…  {got / 1048576.0:0.0} of {total.Value / 1048576.0:0.0} MB"
+                            : $"Downloading…  {got / 1048576.0:0.0} MB", total is > 0 ? got * 100.0 / total.Value : null, canCancel: true);
+                    }
+                }
             }
+            win.Set("Installing…", 100);
             if (r.IsZip)
             {
-                using var zip = ZipFile.OpenRead(download);
-                var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals("LaunchDock.exe", StringComparison.OrdinalIgnoreCase))
-                            ?? throw new InvalidDataException("The download doesn't contain LaunchDock.exe.");
-                entry.ExtractToFile(exe, true);
+                await Task.Run(() =>
+                {
+                    using var zip = ZipFile.OpenRead(download);
+                    var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals("LaunchDock.exe", StringComparison.OrdinalIgnoreCase))
+                                ?? throw new InvalidDataException("The download doesn't contain LaunchDock.exe.");
+                    entry.ExtractToFile(exe, true);
+                });
             }
             if (new FileInfo(exe).Length < 1_000_000) throw new InvalidDataException("The download looks incomplete.");
 
+            win.Set("Restarting Launch Dock…", null);
+            await Task.Delay(400);
             Process.Start(new ProcessStartInfo(exe, $"--wait-for {Environment.ProcessId}") { UseShellExecute = true, WorkingDirectory = dir });
             Log.Write($"Updating to {r.Tag}");
             App.ExitApp();
         }
+        catch (OperationCanceledException)
+        {
+            win.Close();
+            App.Dock.Modal--;
+            Busy = false;
+        }
         catch (Exception ex)
         {
             Log.Write("Update failed: " + ex.Message);
+            win.Close();
+            App.Dock.Modal--;
             Busy = false;
             var open = MessageBox.Show($"The update couldn't be installed.\n\n{ex.Message}\n\nOpen the download page instead?",
                 "Launch Dock", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (open == MessageBoxResult.Yes)
                 try { Process.Start(new ProcessStartInfo(r.Page) { UseShellExecute = true }); } catch { }
         }
+    }
+
+    /// <summary>
+    /// Run by a freshly downloaded exe (started with --wait-for &lt;pid&gt;): shows "Installing update", waits for the
+    /// old copy to close, copies itself over it, then opens the installed copy. Returns the exit code.
+    /// </summary>
+    public static int FinishInstall(string[] args)
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var win = new UpdateWindow("Updating Launch Dock");
+        win.Set("Installing…", null);
+        bool ok = false;
+        app.Startup += async (_, _) =>
+        {
+            win.Show();
+            ok = await Task.Run(() =>
+            {
+                WaitForOldCopy(args);
+                return Install.CopyToInstallDir();
+            });
+            if (ok)
+            {
+                win.Set("Opening Launch Dock…", 100);
+                try { Process.Start(new ProcessStartInfo(Install.InstalledExe, "--show") { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Write("Relaunch failed: " + ex.Message); ok = false; }
+                await Task.Delay(1200);
+            }
+            win.Close();
+            app.Shutdown(ok ? 0 : 1);
+        };
+        int code = app.Run();
+        return ok ? 0 : code == 0 ? 1 : code;
     }
 
     /// <summary>Called first thing by a freshly downloaded exe: wait for the old copy to close.</summary>

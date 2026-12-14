@@ -61,6 +61,7 @@ public class MainWindow : Window
 
     public void ShowLauncher()
     {
+        if (App.Exiting) return;
         Rebuild();
         if (!IsVisible) Show();
         WindowState = WindowState.Normal;
@@ -152,13 +153,15 @@ public class MainWindow : Window
         var scroller = new ScrollViewer
         {
             Content = body,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            // Windows' own scrollbar is hidden; a thin themed one is drawn on top instead (see SlimScrollbar).
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height * 0.86 - 100),
             Focusable = false,
             Margin = new Thickness(0, 8, 0, 0),
         };
         layer.Children.Add(scroller);
+        layer.Children.Add(SlimScrollbar(scroller, card));
         layer.Children.Add(GearButton());
         layer.Children.Add(binZone = BinZone());
         card.Child = layer;
@@ -202,6 +205,79 @@ public class MainWindow : Window
         var outer = new Grid { Margin = new Thickness(30) };
         outer.Children.Add(card);
         Content = outer;
+    }
+
+    /// <summary>
+    /// A thin rounded scrollbar in the theme's colours. It only shows when there's more to scroll,
+    /// fades in while scrolling or when the mouse is over the launcher, and can be dragged.
+    /// </summary>
+    FrameworkElement SlimScrollbar(ScrollViewer sv, FrameworkElement hoverArea)
+    {
+        var thumb = new Border
+        {
+            Width = 6, CornerRadius = new CornerRadius(3), Background = T.SubText, Opacity = 0,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Visibility = Visibility.Collapsed, Cursor = Cursors.Hand,
+        };
+        var track = new Grid { Width = 14, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, -19, 0), Background = Brushes.Transparent };
+        track.Children.Add(thumb);
+        thumb.HorizontalAlignment = HorizontalAlignment.Center;
+        Panel.SetZIndex(track, 5);
+
+        var hide = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        bool over = false, held = false;
+        void Fade(double to)
+        {
+            thumb.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(to > 0 ? 120 : 300)));
+        }
+        void Wake()
+        {
+            Fade(held ? 0.85 : 0.5);
+            hide.Stop();
+            if (!over && !held) hide.Start();
+        }
+        hide.Tick += (_, _) => { hide.Stop(); if (!over && !held) Fade(0); };
+
+        void Place()
+        {
+            double view = sv.ViewportHeight, extent = sv.ExtentHeight;
+            if (extent <= view + 1 || view <= 0) { thumb.Visibility = Visibility.Collapsed; return; }
+            thumb.Visibility = Visibility.Visible;
+            double h = Math.Max(36, view * view / extent);
+            double top = sv.VerticalOffset / (extent - view) * (view - h);
+            thumb.Height = h;
+            thumb.Margin = new Thickness(0, top, 0, 0);
+            track.Height = view;
+            track.VerticalAlignment = VerticalAlignment.Top;
+        }
+        sv.ScrollChanged += (_, e) => { Place(); if (e.VerticalChange != 0) Wake(); };
+        sv.SizeChanged += (_, _) => Place();
+
+        hoverArea.MouseEnter += (_, _) => { over = true; if (thumb.Visibility == Visibility.Visible) Wake(); };
+        hoverArea.MouseLeave += (_, _) => { over = false; Wake(); };
+
+        double startY = 0, startOffset = 0;
+        thumb.MouseLeftButtonDown += (_, e) =>
+        {
+            held = true; startY = e.GetPosition(track).Y; startOffset = sv.VerticalOffset;
+            thumb.CaptureMouse(); Wake(); e.Handled = true;
+        };
+        thumb.MouseMove += (_, e) =>
+        {
+            if (!held) return;
+            double view = sv.ViewportHeight, extent = sv.ExtentHeight, h = thumb.ActualHeight;
+            if (view - h <= 0) return;
+            sv.ScrollToVerticalOffset(startOffset + (e.GetPosition(track).Y - startY) * (extent - view) / (view - h));
+        };
+        thumb.MouseLeftButtonUp += (_, e) => { held = false; thumb.ReleaseMouseCapture(); Wake(); e.Handled = true; };
+        // Clicking the empty track jumps a page towards the click.
+        track.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource == thumb) return;
+            if (e.GetPosition(track).Y < thumb.Margin.Top) sv.PageUp(); else sv.PageDown();
+            e.Handled = true;
+        };
+        return track;
     }
 
     UIElement EmptyState()
@@ -800,6 +876,7 @@ public class MainWindow : Window
             StyleEntry(g, "Tall"),
             StyleEntry(g, "Covers"),
             MenuEntry.Sep,
+            new("\uE72C", "Look for covers again", () => { Covers.RetryAll(); Rebuild(); }),
             new("\uE713", "Settings", () => App.OpenSettings("Groups")),
         }, PlacementMode.MousePoint);
     }

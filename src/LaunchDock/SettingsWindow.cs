@@ -59,7 +59,7 @@ public class SettingsWindow : Window
         grid.Children.Add(host);
         Content = grid;
 
-        Closed += (_, _) => { App.SettingsWin = null; App.Dock.ShowLauncher(); };
+        Closed += (_, _) => { App.SettingsWin = null; if (!App.Exiting && !Updater.Busy) App.Dock.ShowLauncher(); };
         ShowPage(start);
     }
 
@@ -484,6 +484,29 @@ public class SettingsWindow : Window
             sp.Children.Add(new Border { Child = row, BorderBrush = new SolidColorBrush(Color.FromArgb(0x1A, 255, 255, 255)), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4) });
         }
         if (groups.Count == 0) sp.Children.Add(new TextBlock { Text = "No groups yet. Add one to start putting apps on the launcher.", Opacity = 0.6 });
+
+        sp.Children.Add(Section("Covers"));
+        sp.Children.Add(new TextBlock
+        {
+            Text = "Groups set to Covers look up each game's cover art by itself: first on Steam (no setup needed), " +
+                   "then on SteamGridDB if you add a key below. SteamGridDB also has covers for games that aren't on Steam, like Minecraft and Roblox.",
+            TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Margin = new Thickness(0, 0, 0, 8),
+        });
+        var keyBox = new TextBox { Text = Store.S.SteamGridDbKey ?? "", Width = 300 };
+        keyBox.LostFocus += (_, _) =>
+        {
+            var k = keyBox.Text.Trim();
+            if (k == (Store.S.SteamGridDbKey ?? "")) return;
+            Store.S.SteamGridDbKey = k.Length == 0 ? null : k;
+            Covers.RetryAll();
+            Changed();
+        };
+        sp.Children.Add(Row("SteamGridDB key (optional)", keyBox,
+            "Free: sign in at steamgriddb.com with your Steam account, open Preferences › API, then copy the key here."));
+        var coverBtns = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        coverBtns.Children.Add(Btn("Get a key", () => { try { Process.Start(new ProcessStartInfo("https://www.steamgriddb.com/profile/preferences/api") { UseShellExecute = true }); } catch { } }, false, "\uE774"));
+        coverBtns.Children.Add(Btn("Look for covers again", () => { Covers.RetryAll(); App.Dock.Rebuild(); }, false, "\uE72C"));
+        sp.Children.Add(coverBtns);
         return Scroll(sp);
     }
 

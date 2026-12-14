@@ -66,6 +66,8 @@ public class LauncherSettings
     public int LastTab { get; set; }
     public bool SetupDone { get; set; }
     public bool AutoUpdateCheck { get; set; } = true;
+    /// <summary>Optional free SteamGridDB API key, for covers of games that aren't on Steam.</summary>
+    public string? SteamGridDbKey { get; set; }
     public DateTime? LastUpdateCheck { get; set; }
     public string? SkippedVersion { get; set; }
     public Dictionary<string, AppEntry> Apps { get; set; } = new();

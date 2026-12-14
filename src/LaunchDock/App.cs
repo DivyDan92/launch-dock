@@ -13,7 +13,13 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        Updater.WaitForOldCopy(args);
+        // A downloaded update: install it over the old copy and reopen, with a progress window.
+        if (args.Contains("--wait-for") && !Install.IsInstalledCopy)
+        {
+            int code = Updater.FinishInstall(args);
+            if (code == 0) return 0;
+            // Couldn't install: carry on and run from here instead.
+        }
         var mutex = new Mutex(true, MutexName, out bool created);
         if (!created)
         {
@@ -136,8 +142,12 @@ public class App : Application
         SettingsWin.Activate();
     }
 
+    /// <summary>True once Launch Dock is quitting, so closing windows don't try to reopen the launcher.</summary>
+    public static bool Exiting { get; private set; }
+
     public static void ExitApp()
     {
+        Exiting = true;
         Dock.DisposeHotkey();
         Current.Shutdown();
     }
