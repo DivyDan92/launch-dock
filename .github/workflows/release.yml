@@ -1,0 +1,39 @@
+name: Release
+
+# Push a tag like v1.2.0 and this builds LaunchDock.exe and publishes the GitHub Release
+# that the app's update check reads. Release notes come from notes/<tag>.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet publish src/LaunchDock -c Release -o out
+      - name: Check the version matches the tag
+        shell: pwsh
+        run: |
+          $want = "${{ github.ref_name }}".TrimStart('v')
+          $have = (Get-Item out/LaunchDock.exe).VersionInfo.ProductVersion
+          if (-not $have.StartsWith($want)) { throw "csproj version $have does not match tag ${{ github.ref_name }}" }
+      - name: Zip
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          Compress-Archive -Path out/LaunchDock.exe -DestinationPath "out/LaunchDock-$v.zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Launch Dock ${{ github.ref_name }}
+          body_path: notes/${{ github.ref_name }}.md
+          files: |
+            out/LaunchDock.exe
+            out/LaunchDock-*.zip

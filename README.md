@@ -17,9 +17,9 @@ If the release's tag is newer than the running version, it asks the user, downlo
 To ship a new version:
 
 1. Bump `<Version>` in `src/LaunchDock/LaunchDock.csproj` (e.g. `1.2.0`).
-2. Build: `dotnet publish src/LaunchDock -c Release -o out`
-3. Create a GitHub Release with tag `v1.2.0`, write the notes (shown in the update prompt),
-   and attach `out/LaunchDock.exe` named exactly `LaunchDock.exe`.
+2. Write the release notes in `notes/v1.2.0.md` (they're shown in the update prompt).
+3. Commit, then push a tag: `git tag v1.2.0 && git push origin v1.2.0`.
+   The Release workflow builds `LaunchDock.exe` and publishes the GitHub Release.
 
 ## Build
 
