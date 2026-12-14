@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LaunchDock</AssemblyName>
+    <RootNamespace>LaunchDock</RootNamespace>
+    <StartupObject>LaunchDock.Program</StartupObject>
+    <ApplicationIcon>Assets\LaunchDock.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.1.0</Version>
+    <Product>Launch Dock</Product>
+    <AssemblyTitle>Launch Dock</AssemblyTitle>
+    <Description>Launch Dock</Description>
+    <Company>Launch Dock</Company>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <NoWarn>WPF0001;CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\LaunchDock.ico" />
+  </ItemGroup>
+</Project>
