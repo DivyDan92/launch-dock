@@ -15,12 +15,25 @@ public static class Program
     {
         // A downloaded update: install it over the old copy and reopen, with a progress window.
         if (args.Contains("--wait-for") && !Install.IsInstalledCopy)
-        {
-            int code = Updater.FinishInstall(args);
-            if (code == 0) return 0;
-            // Couldn't install: carry on and run from here instead.
-        }
+            return Updater.FinishInstall(args);
+
         var mutex = new Mutex(true, MutexName, out bool created);
+        bool installing = !args.Contains("--portable") && !Install.IsInstalledCopy;
+        if (!created && installing)
+        {
+            // Someone ran a new LaunchDock.exe while the old one is still open: offer to swap them.
+            var ask = MessageBox.Show(
+                $"Launch Dock is already open.\n\nClose it and install this version ({Updater.CurrentText}) instead?",
+                "Launch Dock", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (ask != MessageBoxResult.Yes)
+            {
+                try { using var ev = EventWaitHandle.OpenExisting(ShowEventName); ev.Set(); } catch { }
+                return 0;
+            }
+            mutex.Dispose();
+            Updater.CloseOtherCopies();
+            mutex = new Mutex(true, MutexName, out created);
+        }
         if (!created)
         {
             // Already running in the background: ask it to show itself.
@@ -29,7 +42,7 @@ public static class Program
             return 0;
         }
 
-        if (!args.Contains("--portable") && !Install.IsInstalledCopy)
+        if (installing)
         {
             mutex.ReleaseMutex();
             mutex.Dispose();
@@ -155,6 +168,9 @@ public class App : Application
     void OnError(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Write("Unhandled: " + e.Exception);
+        e.Handled = true;
+        // While quitting (for example to install an update) never block on an error box.
+        if (Exiting) return;
         MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message + "\n\nDetails were saved to the log in %LocalAppData%\\LaunchDock.",
             "Launch Dock", MessageBoxButton.OK, MessageBoxImage.Warning);
         e.Handled = true;

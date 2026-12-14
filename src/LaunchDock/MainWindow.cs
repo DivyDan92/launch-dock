@@ -55,13 +55,16 @@ public class MainWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (!IsActive && !dragging) HideLauncher(); });
         };
         SizeChanged += (_, _) => { if (IsVisible) CenterOnScreen(); };
+        Closed += (_, _) => closed = true;
     }
 
     // ---------- showing / hiding ----------
 
+    bool closed;
+
     public void ShowLauncher()
     {
-        if (App.Exiting) return;
+        if (App.Exiting || closed) return;
         Rebuild();
         if (!IsVisible) Show();
         WindowState = WindowState.Normal;

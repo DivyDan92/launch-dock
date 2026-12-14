@@ -218,39 +218,72 @@ public static class Updater
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var win = new UpdateWindow("Updating Launch Dock");
-        win.Set("Installing…", null);
-        bool ok = false;
+        win.Set("Waiting for Launch Dock to close…", null);
+        int result = 1;
+        string? error = null;
         app.Startup += async (_, _) =>
         {
             win.Show();
-            ok = await Task.Run(() =>
+            try
             {
-                WaitForOldCopy(args);
-                return Install.CopyToInstallDir();
-            });
-            if (ok)
-            {
-                win.Set("Opening Launch Dock…", 100);
-                try { Process.Start(new ProcessStartInfo(Install.InstalledExe, "--show") { UseShellExecute = true }); }
-                catch (Exception ex) { Log.Write("Relaunch failed: " + ex.Message); ok = false; }
-                await Task.Delay(1200);
+                bool ok = await Task.Run(() =>
+                {
+                    WaitForOldCopy(args, 10000);
+                    // Older versions can get stuck on an error box while quitting; close any copy that's still open.
+                    CloseOtherCopies();
+                    return Install.CopyToInstallDir();
+                });
+                if (!ok) error = "Launch Dock's old copy is still in use, so the update couldn't replace it.";
+                else
+                {
+                    win.Set("Opening Launch Dock…", 100);
+                    Process.Start(new ProcessStartInfo(Install.InstalledExe, "--show") { UseShellExecute = true });
+                    await Task.Delay(1200);
+                    result = 0;
+                }
             }
+            catch (Exception ex) { error = ex.Message; Log.Write("Update install failed: " + ex.Message); }
             win.Close();
-            app.Shutdown(ok ? 0 : 1);
+            if (error != null)
+            {
+                MessageBox.Show($"The update couldn't be installed.\n\n{error}\n\nRestart your PC, then run Launch Dock again. " +
+                                $"If it still won't update, download LaunchDock.exe from {ReleasesPage} and run it.",
+                    "Launch Dock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            app.Shutdown(result);
         };
-        int code = app.Run();
-        return ok ? 0 : code == 0 ? 1 : code;
+        app.Run();
+        return result;
+    }
+
+    /// <summary>Closes every other running Launch Dock (not this process) and waits for them to go.</summary>
+    public static void CloseOtherCopies()
+    {
+        int me = Environment.ProcessId;
+        foreach (var p in Process.GetProcessesByName("LaunchDock"))
+        {
+            using (p)
+            {
+                if (p.Id == me) continue;
+                try
+                {
+                    if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); }
+                }
+                catch (Exception ex) { Log.Write($"Couldn't close old copy {p.Id}: {ex.Message}"); }
+            }
+        }
+        Thread.Sleep(300);
     }
 
     /// <summary>Called first thing by a freshly downloaded exe: wait for the old copy to close.</summary>
-    public static void WaitForOldCopy(string[] args)
+    public static void WaitForOldCopy(string[] args, int timeoutMs = 20000)
     {
         int i = Array.IndexOf(args, "--wait-for");
         if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out var pid)) return;
         try
         {
             using var p = Process.GetProcessById(pid);
-            p.WaitForExit(20000);
+            p.WaitForExit(timeoutMs);
         }
         catch { } // already gone
         Thread.Sleep(300);
