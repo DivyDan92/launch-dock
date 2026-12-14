@@ -15,6 +15,8 @@ public class AppEntry
     public string Source { get; set; } = "Start menu";
     public bool RunAsAdmin { get; set; }
     public string? CustomIcon { get; set; }
+    /// <summary>A picked cover image for the Covers tile style. Steam games get one automatically.</summary>
+    public string? CustomCover { get; set; }
     public bool OnDesktop { get; set; }
     public bool IsNew { get; set; }
     public bool Missing { get; set; }
@@ -26,6 +28,10 @@ public class Group
     public string Name { get; set; } = "Apps";
     public string Color { get; set; } = "#4AA3FF";
     public List<string> Items { get; set; } = new();
+    /// <summary>"Square" (icon tiles), "Tall" (big icon on a colour gradient) or "Covers" (tall cover art).</summary>
+    public string TileStyle { get; set; } = "Square";
+    public static readonly string[] Styles = { "Square", "Tall", "Covers" };
+    public static string StyleLabel(string s) => s switch { "Tall" => "Tall tiles", "Covers" => "Covers", _ => "Square icons" };
     public static string NewId() => Guid.NewGuid().ToString("N")[..10];
 }
 

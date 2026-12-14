@@ -17,11 +17,15 @@ public class EditAppWindow : Window
     readonly Border preview;
     string? pendingIcon;
     bool iconChanged;
+    readonly Border coverPreview;
+    string? pendingCover;
+    bool coverChanged;
 
     EditAppWindow(AppEntry a)
     {
         app = a;
         pendingIcon = a.CustomIcon;
+        pendingCover = a.CustomCover;
         Title = "Edit app";
         Width = 460;
         SizeToContent = SizeToContent.Height;
@@ -55,6 +59,31 @@ public class EditAppWindow : Window
         iconRow.Children.Add(iconBtns);
         root.Children.Add(iconRow);
 
+        // cover
+        root.Children.Add(Label("Cover (for groups using the Covers tile style)"));
+        var coverRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 18) };
+        coverPreview = new Border
+        {
+            Width = 62, Height = 92, CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.FromArgb(0x1C, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)), BorderThickness = new Thickness(1),
+        };
+        coverRow.Children.Add(coverPreview);
+        var coverBtns = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(46, 0, 0, 0) };
+        var chooseCover = new Button { Content = "Choose a cover…", Padding = new Thickness(14, 6, 14, 6), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 190 };
+        chooseCover.Click += (_, _) => ChooseCover();
+        var resetCover = new Button { Content = "Remove my cover", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 190 };
+        resetCover.Click += (_, _) => { pendingCover = null; coverChanged = true; ShowCover(); };
+        coverBtns.Children.Add(chooseCover);
+        coverBtns.Children.Add(resetCover);
+        coverBtns.Children.Add(new TextBlock
+        {
+            Text = Covers.SteamAppId(a) != null ? "Steam game: its cover art is fetched automatically." : "A tall image works best (2:3, like 600 × 900).",
+            FontSize = 11.5, Opacity = 0.55, Margin = new Thickness(2, 8, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 260,
+        });
+        coverRow.Children.Add(coverBtns);
+        root.Children.Add(coverRow);
+
         // name
         root.Children.Add(Label("Name"));
         nameBox = new TextBox { Text = a.Name, Margin = new Thickness(0, 0, 0, 18) };
@@ -84,6 +113,7 @@ public class EditAppWindow : Window
 
         Content = root;
         ShowPreview();
+        ShowCover();
         Loaded += (_, _) => { nameBox.Focus(); nameBox.SelectAll(); };
     }
 
@@ -115,6 +145,31 @@ public class EditAppWindow : Window
         }
     }
 
+    void ShowCover()
+    {
+        ImageSource? src = null;
+        if (!coverChanged) src = Covers.Load(app);
+        else if (pendingCover != null) src = Covers.LoadFile(pendingCover);
+        else
+        {
+            var cached = System.IO.Path.Combine(Covers.Dir, app.Id + ".jpg");
+            if (File.Exists(cached)) src = Covers.LoadFile(cached);
+        }
+        coverPreview.Background = src != null
+            ? new ImageBrush(src) { Stretch = Stretch.UniformToFill }
+            : new SolidColorBrush(Color.FromArgb(0x1C, 255, 255, 255));
+        coverPreview.Child = src != null ? null : new TextBlock { Text = "None", FontSize = 11, Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    void ChooseCover()
+    {
+        var dlg = new OpenFileDialog { Title = $"Choose a cover for {app.Name}", Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" };
+        if (dlg.ShowDialog(this) != true) return;
+        pendingCover = dlg.FileName;
+        coverChanged = true;
+        ShowCover();
+    }
+
     void ChooseIcon()
     {
         var dlg = new OpenFileDialog { Title = $"Choose an icon for {app.Name}", Filter = "Images and icons|*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.exe;*.dll|All files|*.*" };
@@ -131,6 +186,11 @@ public class EditAppWindow : Window
         app.Name = n;
         app.RunAsAdmin = adminBox.IsChecked == true;
         if (iconChanged) app.CustomIcon = pendingIcon;
+        if (coverChanged)
+        {
+            app.CustomCover = pendingCover != null ? Covers.Import(pendingCover, app.Id) : null;
+            Covers.Invalidate(app.Id);
+        }
         Store.Save();
         if (iconChanged)
         {
@@ -138,6 +198,7 @@ public class EditAppWindow : Window
             _ = Sta.Run(() => Icons.Extract(a, true)).ContinueWith(_ => Application.Current.Dispatcher.Invoke(() =>
             {
                 Icons.Invalidate(a.Id);
+                Covers.InvalidateTint(a.Id);
                 App.Dock.Rebuild();
                 App.SettingsWin?.Refresh();
             }));

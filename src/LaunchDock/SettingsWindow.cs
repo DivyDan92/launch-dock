@@ -459,9 +459,17 @@ public class SettingsWindow : Window
             nameBox.TextChanged += (_, _) => { g.Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "Group" : nameBox.Text.Trim(); Changed(); };
             Grid.SetColumn(nameBox, 1);
             row.Children.Add(nameBox);
-            var count = new TextBlock { Text = $"{g.Items.Count} tiles", Opacity = 0.6, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(count, 2);
-            row.Children.Add(count);
+            var mid = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            var style = Choice(Group.Styles.Select(Group.StyleLabel), Group.StyleLabel(g.TileStyle), v =>
+            {
+                g.TileStyle = Group.Styles.First(x => Group.StyleLabel(x) == v);
+                Changed();
+            }, 150);
+            style.ToolTip = "Tile style for this group";
+            mid.Children.Add(style);
+            mid.Children.Add(new TextBlock { Text = $"{g.Items.Count} tiles", Opacity = 0.6, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(mid, 2);
+            row.Children.Add(mid);
             var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             acts.Children.Add(IconBtn("", "Move up", () => { if (index > 0) { groups.RemoveAt(index); groups.Insert(index - 1, g); Changed(); Refresh(); } }));
             acts.Children.Add(IconBtn("", "Move down", () => { if (index < groups.Count - 1) { groups.RemoveAt(index); groups.Insert(index + 1, g); Changed(); Refresh(); } }));

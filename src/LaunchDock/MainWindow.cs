@@ -197,6 +197,8 @@ public class MainWindow : Window
             }
         }
 
+        Covers.FetchMissing();
+
         var outer = new Grid { Margin = new Thickness(30) };
         outer.Children.Add(card);
         Content = outer;
@@ -453,13 +455,19 @@ public class MainWindow : Window
         }
         else tileBorder.Child = stack;
 
-        var normalBg = tileBorder.Background;
-        var normalBorder = tileBorder.BorderBrush;
-        void Reset() { tileBorder.Background = normalBg; tileBorder.BorderBrush = normalBorder; tileBorder.BorderThickness = new Thickness(1); }
+        // Tall tiles and Covers: a tall card instead of the square tile. hv is the part that lights up on hover.
+        Border hv = tileBorder;
+        bool tallMode = r.Group.TileStyle is "Tall" or "Covers";
+        if (tallMode) hv = BuildTallCard(tileBorder, r, name, isCombo);
+
+        var normalBg = hv.Background;
+        var normalBorder = hv.BorderBrush;
+        void Reset() { hv.Background = normalBg; hv.BorderBrush = normalBorder; hv.BorderThickness = new Thickness(tallMode ? 1.5 : 1); }
 
         tileBorder.MouseEnter += (_, _) =>
         {
             if (dragging) return;
+            if (tallMode) { hv.BorderBrush = T.AccentBrush; hv.BorderThickness = new Thickness(2.5); return; }
             tileBorder.Background = T.TileHover;
             // With the tile background off, hover shows a soft highlight only, no outline.
             if (showBg) tileBorder.BorderBrush = T.AccentBrush;
@@ -489,8 +497,8 @@ public class MainWindow : Window
             if (p == null || p.Value.id == r.ItemId || Store.S.LockLayout) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
             e.Effects = DragDropEffects.Move;
             bool after = e.GetPosition(tileBorder).X > tileBorder.ActualWidth / 2;
-            tileBorder.BorderBrush = T.AccentBrush;
-            tileBorder.BorderThickness = after ? new Thickness(1, 1, 4, 1) : new Thickness(4, 1, 1, 1);
+            hv.BorderBrush = T.AccentBrush;
+            hv.BorderThickness = after ? new Thickness(1, 1, 4, 1) : new Thickness(4, 1, 1, 1);
             e.Handled = true;
         };
         tileBorder.DragLeave += (_, _) => Reset();
@@ -506,6 +514,88 @@ public class MainWindow : Window
             MoveItem(p.id, p.from, r.Group, idx);
         };
         return tileBorder;
+    }
+
+    /// <summary>Turns tileBorder into a Tall tile or Cover and returns the card inside it.</summary>
+    Border BuildTallCard(Border tileBorder, ItemRef r, string name, bool isCombo)
+    {
+        bool covers = r.Group.TileStyle == "Covers";
+        double tw = Math.Round(tile * 1.45), th = Math.Round(tw * 1.5);
+        var app = isCombo ? null : Store.App(r.ItemId);
+        ImageSource? art = covers && app != null ? Covers.Load(app) : null;
+        double radius = Math.Max(10, tw * 0.08);
+        double nameSize = Math.Clamp(Math.Round(tw / 10.5), 11, 20);
+
+        var card = new Border
+        {
+            Width = tw, Height = th, CornerRadius = new CornerRadius(radius),
+            BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 255, 255, 255)),
+            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 6, Direction = 270, Opacity = 0.45, Color = Colors.Black },
+        };
+        var layer = new Grid();
+        if (art != null)
+        {
+            card.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+        }
+        else
+        {
+            var tint = isCombo ? T.Accent : Covers.Tint(r.ItemId, name);
+            card.Background = new LinearGradientBrush(Covers.Shade(tint, 1.18), Covers.Shade(tint, 0.32), new Point(0.2, 0), new Point(0.8, 1));
+            double big = Math.Round(tw * 0.52);
+            FrameworkElement icon = isCombo
+                ? new Viewbox { Width = big, Height = big, Child = ComboIcon(Store.ComboByItem(r.ItemId)!) }
+                : AppIcon(r.ItemId, name, big);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            icon.Margin = new Thickness(0, th * 0.22, 0, 0);
+            icon.Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.4, Color = Colors.Black };
+            layer.Children.Add(icon);
+            if (!covers && Store.S.ShowNames)
+            {
+                layer.Children.Add(new Border
+                {
+                    VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(0, 0, radius, radius),
+                    Padding = new Thickness(8, th * 0.12, 8, th * 0.07),
+                    Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x70, 0, 0, 0), 90),
+                    Child = new TextBlock
+                    {
+                        Text = name, Foreground = Brushes.White, FontSize = nameSize, FontWeight = FontWeights.SemiBold,
+                        TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
+                    },
+                });
+            }
+        }
+        if (isCombo && Store.ComboByItem(r.ItemId) is { } c)
+        {
+            layer.Children.Add(new Border
+            {
+                Background = T.AccentBrush, CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 1),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0),
+                Child = new TextBlock { Text = c.AppIds.Count.ToString(), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White },
+            });
+        }
+        card.Child = layer;
+
+        var stack = new StackPanel();
+        stack.Children.Add(card);
+        bool nameBelow = covers && Store.S.ShowNames;
+        if (nameBelow)
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = name, Foreground = T.Text, FontSize = Math.Clamp(nameSize - 1, 11, 18), Opacity = 0.9,
+                TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = tw - 6,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0),
+            });
+        }
+        tileBorder.Width = tw;
+        tileBorder.Height = th + (nameBelow ? nameSize + 14 : 0);
+        tileBorder.Background = Brushes.Transparent;
+        tileBorder.BorderBrush = Brushes.Transparent;
+        tileBorder.BorderThickness = new Thickness(0);
+        tileBorder.CornerRadius = new CornerRadius(radius);
+        tileBorder.Child = stack;
+        return card;
     }
 
     static void Scale(Border b, double v)
@@ -705,8 +795,26 @@ public class MainWindow : Window
                 App.SettingsWin?.Refresh();
             })),
             MenuEntry.Sep,
+            MenuEntry.Header("Tile style"),
+            StyleEntry(g, "Square"),
+            StyleEntry(g, "Tall"),
+            StyleEntry(g, "Covers"),
+            MenuEntry.Sep,
             new("\uE713", "Settings", () => App.OpenSettings("Groups")),
         }, PlacementMode.MousePoint);
+    }
+
+    MenuEntry StyleEntry(Group g, string style)
+    {
+        string glyph = style switch { "Tall" => "\uE8A9", "Covers" => "\uE8B9", _ => "\uE80A" };
+        return new(glyph, Group.StyleLabel(style), () =>
+        {
+            if (g.TileStyle == style) return;
+            g.TileStyle = style;
+            Store.Save();
+            Rebuild();
+            App.SettingsWin?.Refresh();
+        }) { Checked = g.TileStyle == style };
     }
 
     // ---------- themed popup menu ----------
