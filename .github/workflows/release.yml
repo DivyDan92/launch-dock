@@ -1,10 +1,13 @@
 name: Release
 
-# Push a tag like v1.2.0 and this builds LaunchDock.exe and publishes the GitHub Release
-# that the app's update check reads. Release notes come from notes/<tag>.md.
+# Publishes the GitHub Release that the app's update check reads.
+# Runs when main changes: if the version in LaunchDock.csproj has no release yet,
+# it builds LaunchDock.exe and publishes release v<version> with notes/v<version>.md.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["src/**", "notes/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,26 +17,41 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          [xml]$p = Get-Content src/LaunchDock/LaunchDock.csproj
+          $v = ($p.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          "tag=v$v" >> $env:GITHUB_OUTPUT
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Already released?
+        id: exists
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ steps.ver.outputs.tag }}" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) { "skip=true" >> $env:GITHUB_OUTPUT } else { "skip=false" >> $env:GITHUB_OUTPUT }
+          exit 0
       - uses: actions/setup-dotnet@v4
+        if: steps.exists.outputs.skip != 'true'
         with:
           dotnet-version: "10.0.x"
       - name: Build
+        if: steps.exists.outputs.skip != 'true'
         run: dotnet publish src/LaunchDock -c Release -o out
-      - name: Check the version matches the tag
-        shell: pwsh
-        run: |
-          $want = "${{ github.ref_name }}".TrimStart('v')
-          $have = (Get-Item out/LaunchDock.exe).VersionInfo.ProductVersion
-          if (-not $have.StartsWith($want)) { throw "csproj version $have does not match tag ${{ github.ref_name }}" }
       - name: Zip
+        if: steps.exists.outputs.skip != 'true'
         shell: pwsh
-        run: |
-          $v = "${{ github.ref_name }}".TrimStart('v')
-          Compress-Archive -Path out/LaunchDock.exe -DestinationPath "out/LaunchDock-$v.zip"
+        run: Compress-Archive -Path out/LaunchDock.exe -DestinationPath "out/LaunchDock-${{ steps.ver.outputs.version }}.zip"
       - uses: softprops/action-gh-release@v2
+        if: steps.exists.outputs.skip != 'true'
         with:
-          name: Launch Dock ${{ github.ref_name }}
-          body_path: notes/${{ github.ref_name }}.md
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Launch Dock ${{ steps.ver.outputs.version }}
+          body_path: notes/${{ steps.ver.outputs.tag }}.md
           files: |
             out/LaunchDock.exe
             out/LaunchDock-*.zip

@@ -18,8 +18,8 @@ To ship a new version:
 
 1. Bump `<Version>` in `src/LaunchDock/LaunchDock.csproj` (e.g. `1.2.0`).
 2. Write the release notes in `notes/v1.2.0.md` (they're shown in the update prompt).
-3. Commit, then push a tag: `git tag v1.2.0 && git push origin v1.2.0`.
-   The Release workflow builds `LaunchDock.exe` and publishes the GitHub Release.
+3. Push to `main`. The Release workflow sees a version with no release yet, builds
+   `LaunchDock.exe` and publishes release `v1.2.0`.
 
 ## Build
 
