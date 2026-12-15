@@ -29,12 +29,29 @@ public class Group
     public string Color { get; set; } = "#4AA3FF";
     public List<string> Items { get; set; } = new();
     /// <summary>"Square" (icon tiles), "Tall" (big icon on a colour gradient) or "Covers" (tall cover art).</summary>
-    public string TileStyle { get; set; } = "Square";
+    public string? TileStyle { get; set; }
+    /// <summary>Tile width in pixels for this group. Null means use the global size.</summary>
+    public int? TilePx { get; set; }
+    /// <summary>Tile colour for this group: "Theme", "Solid" or "App". Null means use the global one.</summary>
+    public string? TileColour { get; set; }
+    /// <summary>This group's own solid colour (with TileColour "Solid"). Null means the global solid colour.</summary>
+    public string? SolidColour { get; set; }
+
+    // Effective values: the group's own setting, or the global one.
+    [System.Text.Json.Serialization.JsonIgnore] public string Style => TileStyle ?? Store.S.TileStyle;
+    [System.Text.Json.Serialization.JsonIgnore] public int Px => Math.Clamp(TilePx ?? Store.TilePx(), Store.MinTile, Store.MaxTile);
+    [System.Text.Json.Serialization.JsonIgnore] public string Colour => TileColour ?? Store.S.TileColour;
+    [System.Text.Json.Serialization.JsonIgnore] public string Solid => SolidColour ?? Store.S.SolidColour;
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasOverrides => TileStyle != null || TilePx != null || ShowNames != null || TileColour != null || SolidColour != null;
+    public void ResetToGlobal() { TileStyle = null; TilePx = null; ShowNames = null; TileColour = null; SolidColour = null; }
+    public static readonly string[] Colours = { "Theme", "Solid", "App" };
+    public static string ColourLabel(string? c) => c switch { "Solid" => "Solid colour", "App" => "App's own colour", _ => "Theme colour" };
+    public static readonly string[] SolidSwatches = { "#2A2F3A", "#1E3A5F", "#1F4D3A", "#4A2A55", "#5A2630", "#5C4317", "#3A3A3A", "#0F1012" };
     /// <summary>Show app names in this group. Null means follow Settings › Appearance › Show app names.</summary>
     public bool? ShowNames { get; set; }
-    public bool NamesShown => ShowNames ?? Store.S.ShowNames;
+    [System.Text.Json.Serialization.JsonIgnore] public bool NamesShown => ShowNames ?? Store.S.ShowNames;
     public static readonly string[] Styles = { "Square", "Tall", "Covers" };
-    public static string StyleLabel(string s) => s switch { "Tall" => "Tall tiles", "Covers" => "Covers", _ => "Square icons" };
+    public static string StyleLabel(string? s) => s switch { "Tall" => "Tall tiles", "Covers" => "Covers", _ => "Square icons" };
     public static string NewId() => Guid.NewGuid().ToString("N")[..10];
 }
 
@@ -50,10 +67,15 @@ public class Combo
 
 public class LauncherSettings
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public string Theme { get; set; } = "Midnight Deck";
     public string Accent { get; set; } = "#4AA3FF";
     public string TileShape { get; set; } = "Rounded";
+    /// <summary>Global tile style for groups that don't pick their own: "Square", "Tall" or "Covers".</summary>
+    public string TileStyle { get; set; } = "Square";
+    /// <summary>Square tiles' background when Tile background is on: "Theme", "Solid" or "App" (from each icon's colours).</summary>
+    public string TileColour { get; set; } = "Theme";
+    public string SolidColour { get; set; } = "#2A2F3A";
     public string TileSize { get; set; } = "Medium";
     /// <summary>Tile width in pixels, set by the Appearance slider. 0 means "not set yet": use the old Small/Medium/Large.</summary>
     public int TilePx { get; set; }
@@ -94,7 +116,15 @@ public static class Store
         try
         {
             if (File.Exists(FilePath))
+            {
                 S = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(FilePath), Opt) ?? new();
+                if (S.Version < 2)
+                {
+                    // Before 1.6 every group stored "Square" by default; that now means "use the global style".
+                    foreach (var g in S.Groups) if (g.TileStyle == "Square") g.TileStyle = null;
+                    S.Version = 2;
+                }
+            }
             else
                 IsFirstRun = true;
         }

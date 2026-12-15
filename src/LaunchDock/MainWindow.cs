@@ -452,6 +452,10 @@ public class MainWindow : Window
 
     Border? BuildTile(ItemRef r)
     {
+        // Each group can have its own tile size.
+        tile = r.Group.Px;
+        iconSize = Math.Round(tile * 0.49);
+
         bool isCombo = r.ItemId.StartsWith("combo:");
         string name;
         if (isCombo)
@@ -477,7 +481,7 @@ public class MainWindow : Window
         {
             Width = side, Height = side, Margin = new Thickness(gap / 2),
             CornerRadius = new CornerRadius(shape == "Square" && showBg && !plateStyle ? 5 : Math.Max(16, tile * 0.17)),
-            Background = plateStyle || !showBg ? Brushes.Transparent : T.TileBg,
+            Background = plateStyle || !showBg ? Brushes.Transparent : TileFill(r, name, isCombo),
             BorderBrush = plateStyle || !showBg ? Brushes.Transparent : T.TileBorder,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
@@ -537,7 +541,7 @@ public class MainWindow : Window
 
         // Tall tiles and Covers: a tall card instead of the square tile. hv is the part that lights up on hover.
         Border hv = tileBorder;
-        bool tallMode = r.Group.TileStyle is "Tall" or "Covers";
+        bool tallMode = r.Group.Style is "Tall" or "Covers";
         if (tallMode) hv = BuildTallCard(tileBorder, r, name, isCombo);
 
         var normalBg = hv.Background;
@@ -548,7 +552,8 @@ public class MainWindow : Window
         {
             if (dragging) return;
             if (tallMode) { hv.BorderBrush = T.AccentBrush; hv.BorderThickness = new Thickness(2.5); return; }
-            tileBorder.Background = T.TileHover;
+            // A theme-coloured tile lightens on hover; solid and app colours keep their colour and just get the outline.
+            if (!showBg || r.Group.Colour == "Theme") tileBorder.Background = T.TileHover;
             // With the tile background off, hover shows a soft highlight only, no outline.
             if (showBg) tileBorder.BorderBrush = T.AccentBrush;
         };
@@ -596,10 +601,25 @@ public class MainWindow : Window
         return tileBorder;
     }
 
+    /// <summary>A square tile's background: the theme's, a solid colour, or a gradient from the app's icon.</summary>
+    Brush TileFill(ItemRef r, string name, bool isCombo)
+    {
+        switch (r.Group.Colour)
+        {
+            case "Solid":
+                return Brush(r.Group.Solid);
+            case "App":
+                var tint = isCombo ? T.Accent : Covers.Tint(r.ItemId, name);
+                return new LinearGradientBrush(Covers.Shade(tint, 0.95), Covers.Shade(tint, 0.5), new Point(0.2, 0), new Point(0.8, 1));
+            default:
+                return T.TileBg;
+        }
+    }
+
     /// <summary>Turns tileBorder into a Tall tile or Cover and returns the card inside it.</summary>
     Border BuildTallCard(Border tileBorder, ItemRef r, string name, bool isCombo)
     {
-        bool covers = r.Group.TileStyle == "Covers";
+        bool covers = r.Group.Style == "Covers";
         double tw = Math.Round(tile * 1.45), th = Math.Round(tw * 1.5);
         var app = isCombo ? null : Store.App(r.ItemId);
         ImageSource? art = covers && app != null ? Covers.Load(app) : null;
@@ -862,7 +882,7 @@ public class MainWindow : Window
 
     void ShowGroupMenu(FrameworkElement anchor, Group g)
     {
-        ShowMenu(anchor, new()
+        var entries = new List<MenuEntry>
         {
             MenuEntry.Header(g.Name),
             new("\uE710", "Add apps…", () => App.OpenPicker(g)),
@@ -885,10 +905,23 @@ public class MainWindow : Window
                 g.ShowNames = !g.NamesShown;
                 Store.Save();
                 Rebuild();
+                App.SettingsWin?.Refresh();
             }) { Checked = g.NamesShown },
-            new("\uE72C", "Look for covers again", () => { Covers.RetryAll(); Rebuild(); }),
-            new("\uE713", "Settings", () => App.OpenSettings("Groups")),
-        }, PlacementMode.MousePoint);
+            new("\uE740", $"Tile size…  ({g.Px} px)", () => WithDialog(() => GroupSettingsWindow.Edit(g))),
+        };
+        if (g.Style == "Covers")
+            entries.Add(new("\uE72C", "Look for covers again", () => { Covers.RetryAll(); Rebuild(); }));
+        entries.Add(MenuEntry.Sep);
+        entries.Add(new("\uE713", "Group settings…", () => WithDialog(() => GroupSettingsWindow.Edit(g))));
+        if (g.HasOverrides)
+            entries.Add(new("\uE777", "Reset to global settings", () =>
+            {
+                g.ResetToGlobal();
+                Store.Save();
+                Rebuild();
+                App.SettingsWin?.Refresh();
+            }));
+        ShowMenu(anchor, entries, PlacementMode.MousePoint);
     }
 
     MenuEntry StyleEntry(Group g, string style)
@@ -896,12 +929,12 @@ public class MainWindow : Window
         string glyph = style switch { "Tall" => "\uE8A9", "Covers" => "\uE8B9", _ => "\uE80A" };
         return new(glyph, Group.StyleLabel(style), () =>
         {
-            if (g.TileStyle == style) return;
+            if (g.Style == style) return;
             g.TileStyle = style;
             Store.Save();
             Rebuild();
             App.SettingsWin?.Refresh();
-        }) { Checked = g.TileStyle == style };
+        }) { Checked = g.Style == style };
     }
 
     // ---------- themed popup menu ----------

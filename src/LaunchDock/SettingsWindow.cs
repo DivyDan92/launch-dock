@@ -179,6 +179,62 @@ public class SettingsWindow : Window
 
     // ---------- Appearance ----------
 
+    /// <summary>
+    /// A global setting that groups can override. Says which groups have their own value, with a link to put
+    /// them back on the global one; if every group has its own, the global control is greyed out.
+    /// </summary>
+    /// <summary>A row of colour swatches for the "Solid colour" tile background.</summary>
+    public static FrameworkElement SolidSwatchRow(string current, Action<string> pick)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        foreach (var hex in Group.SolidSwatches)
+        {
+            var h = hex;
+            var b = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Margin = new Thickness(5, 0, 0, 0), Cursor = Cursors.Hand,
+                Background = Theme.B(hex), BorderThickness = new Thickness(2),
+                BorderBrush = hex.Equals(current, StringComparison.OrdinalIgnoreCase) ? Brushes.White : new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)),
+                ToolTip = hex,
+            };
+            b.MouseLeftButtonUp += (_, _) => pick(h);
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    FrameworkElement Overridable(string label, FrameworkElement control, string? hint, Func<Group, bool> overrides)
+    {
+        var own = Store.S.Groups.Where(overrides).ToList();
+        if (own.Count == 0) return Row(label, control, hint);
+        bool all = own.Count == Store.S.Groups.Count;
+        if (all) { control.IsEnabled = false; control.Opacity = 0.45; }
+        var note = all
+            ? "Every group has its own setting, so this isn't used right now."
+            : $"Not used by {string.Join(", ", own.Select(g => g.Name))}: {(own.Count == 1 ? "that group has its" : "those groups have their")} own.";
+        var stack = new StackPanel();
+        stack.Children.Add(Row(label, control, (hint != null ? hint + "\n" : "") + note));
+        var link = new TextBlock
+        {
+            Text = own.Count == 1 ? $"Use the global setting in {own[0].Name}" : "Use the global setting in all groups",
+            Foreground = Theme.B("#4AA3FF"), Cursor = Cursors.Hand, FontSize = 12, Margin = new Thickness(0, 4, 0, 8),
+            TextDecorations = TextDecorations.Underline,
+        };
+        link.MouseLeftButtonUp += (_, _) =>
+        {
+            foreach (var g in own)
+            {
+                if (label == "Tile style") g.TileStyle = null;
+                else if (label == "Tile size") g.TilePx = null;
+                else if (label == "Tile colour") { g.TileColour = null; g.SolidColour = null; }
+                else g.ShowNames = null;
+            }
+            Changed(); Refresh();
+        };
+        stack.Children.Add(link);
+        return stack;
+    }
+
     System.Windows.Threading.DispatcherTimer? sizeTimer;
 
     FrameworkElement TileSizeSlider()
@@ -219,7 +275,7 @@ public class SettingsWindow : Window
     {
         var s = Store.S;
         var sp = new StackPanel();
-        sp.Children.Add(Header("Appearance", "Changes show straight away on the launcher."));
+        sp.Children.Add(Header("Appearance", "Global settings for the whole launcher. Groups can have their own tile style, size, colour and names: right-click a group, or see Settings › Groups. Changes show straight away."));
         sp.Children.Add(Section("Theme"));
         var cards = new WrapPanel();
         foreach (var name in Theme.Names)
@@ -251,15 +307,29 @@ public class SettingsWindow : Window
         }
         sp.Children.Add(cards);
 
-        sp.Children.Add(Section("Style"));
+        sp.Children.Add(Section("Launcher"));
         sp.Children.Add(Row("Layout", Choice(new[] { "Grouped page", "Tabs", "Single grid" }, s.Layout, v => { s.Layout = v; Changed(); }),
             "Grouped page shows every group stacked with small headings."));
         sp.Children.Add(Row("Tile shape", Choice(new[] { "Rounded", "Circle", "Square" }, s.TileShape, v => { s.TileShape = v; Changed(); })));
-        sp.Children.Add(Row("Tile size", TileSizeSlider(), "Drag right for bigger tiles. Very big sizes show fewer tiles per row so the launcher still fits your screen."));
         sp.Children.Add(Row("Tile background", Toggle(s.ShowTileBackground, v => { s.ShowTileBackground = v; Changed(); }),
             "Turn off to show just the icon, with no tile behind it."));
         sp.Children.Add(Row("Tiles per row", Choice(Enumerable.Range(4, 9).Select(i => i.ToString()), s.Columns.ToString(), v => { s.Columns = int.Parse(v); Changed(); })));
-        sp.Children.Add(Row("Show app names", Toggle(s.ShowNames, v => { s.ShowNames = v; Changed(); }), "Right-click a group to turn names on or off for that group only."));
+
+        sp.Children.Add(Section("Tile defaults for every group"));
+        sp.Children.Add(Overridable("Tile style",
+            Choice(Group.Styles.Select(Group.StyleLabel), Group.StyleLabel(s.TileStyle), v => { s.TileStyle = Group.Styles.First(x => Group.StyleLabel(x) == v); Changed(); }),
+            "Square icons, Tall tiles (big icon on a colour gradient) or Covers (tall game art).", g => g.TileStyle != null));
+        sp.Children.Add(Overridable("Tile size", TileSizeSlider(),
+            "Drag right for bigger tiles. Very big sizes show fewer tiles per row so the launcher still fits your screen.", g => g.TilePx != null));
+        var colourBox = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var colourChoice = Choice(Group.Colours.Select(Group.ColourLabel), Group.ColourLabel(s.TileColour), v => { s.TileColour = Group.Colours.First(x => Group.ColourLabel(x) == v); Changed(); Refresh(); });
+        colourChoice.HorizontalAlignment = HorizontalAlignment.Right;
+        colourBox.Children.Add(colourChoice);
+        if (s.TileColour == "Solid") colourBox.Children.Add(SolidSwatchRow(s.SolidColour, hex => { s.SolidColour = hex; Changed(); Refresh(); }));
+        string colourHint = "For square tiles. App's own colour tints each tile from its icon.";
+        if (!s.ShowTileBackground) { colourBox.IsEnabled = false; colourBox.Opacity = 0.45; colourHint = "Turn on Tile background to use this."; }
+        sp.Children.Add(Overridable("Tile colour", colourBox, colourHint, g => g.TileColour != null || g.SolidColour != null));
+        sp.Children.Add(Overridable("Show app names", Toggle(s.ShowNames, v => { s.ShowNames = v; Changed(); }), null, g => g.ShowNames != null));
 
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var hex in Theme.Accents)
@@ -428,7 +498,7 @@ public class SettingsWindow : Window
     UIElement GroupsPage()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Header("Groups", "Groups are the headings on the launcher (or the tabs, in the Tabs layout). Drag tiles on the launcher to move them between groups."));
+        sp.Children.Add(Header("Groups", "Groups are the headings on the launcher (or the tabs, in the Tabs layout). Each group follows the global Appearance settings unless you give it its own tile style, size, colour or names with Settings…."));
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         bar.Children.Add(Btn("Add group", () =>
         {
@@ -444,7 +514,7 @@ public class SettingsWindow : Window
             int index = i;
             var row = new Grid { MinHeight = 50 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var dot = new Shapes.Ellipse { Width = 18, Height = 18, Fill = Theme.B(g.Color), Cursor = Cursors.Hand, ToolTip = "Click to change colour", VerticalAlignment = VerticalAlignment.Center };
@@ -459,18 +529,26 @@ public class SettingsWindow : Window
             nameBox.TextChanged += (_, _) => { g.Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "Group" : nameBox.Text.Trim(); Changed(); };
             Grid.SetColumn(nameBox, 1);
             row.Children.Add(nameBox);
-            var mid = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-            var style = Choice(Group.Styles.Select(Group.StyleLabel), Group.StyleLabel(g.TileStyle), v =>
+            var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            var bits = new List<string>();
+            if (g.TileStyle != null) bits.Add(Group.StyleLabel(g.TileStyle));
+            if (g.TilePx != null) bits.Add($"{g.TilePx} px");
+            if (g.ShowNames != null) bits.Add(g.ShowNames == true ? "names on" : "names off");
+            if (g.TileColour != null) bits.Add(Group.ColourLabel(g.TileColour).ToLowerInvariant());
+            mid.Children.Add(new TextBlock { Text = $"{g.Items.Count} tiles", Opacity = 0.6 });
+            var summary = new TextBlock
             {
-                g.TileStyle = Group.Styles.First(x => Group.StyleLabel(x) == v);
-                Changed();
-            }, 150);
-            style.ToolTip = "Tile style for this group";
-            mid.Children.Add(style);
-            mid.Children.Add(new TextBlock { Text = $"{g.Items.Count} tiles", Opacity = 0.6, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+                Text = bits.Count == 0 ? "Uses global settings" : "Own: " + string.Join(" · ", bits),
+                FontSize = 12, Opacity = bits.Count == 0 ? 0.45 : 0.9, TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            if (bits.Count > 0) summary.Foreground = Theme.B("#4AA3FF");
+            mid.Children.Add(summary);
             Grid.SetColumn(mid, 2);
             row.Children.Add(mid);
             var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            acts.Children.Add(Btn("Settings…", () => { GroupSettingsWindow.Edit(g); Refresh(); }));
+            if (g.HasOverrides)
+                acts.Children.Add(IconBtn("\uE777", "Reset to global settings", () => { g.ResetToGlobal(); Changed(); Refresh(); }));
             acts.Children.Add(IconBtn("", "Move up", () => { if (index > 0) { groups.RemoveAt(index); groups.Insert(index - 1, g); Changed(); Refresh(); } }));
             acts.Children.Add(IconBtn("", "Move down", () => { if (index < groups.Count - 1) { groups.RemoveAt(index); groups.Insert(index + 1, g); Changed(); Refresh(); } }));
             acts.Children.Add(IconBtn("", "Delete group", () =>
@@ -484,6 +562,17 @@ public class SettingsWindow : Window
             sp.Children.Add(new Border { Child = row, BorderBrush = new SolidColorBrush(Color.FromArgb(0x1A, 255, 255, 255)), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(4) });
         }
         if (groups.Count == 0) sp.Children.Add(new TextBlock { Text = "No groups yet. Add one to start putting apps on the launcher.", Opacity = 0.6 });
+
+        if (groups.Any(x => x.HasOverrides))
+        {
+            var resetAll = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            resetAll.Children.Add(Btn("Reset all groups to global settings", () =>
+            {
+                foreach (var x in groups) x.ResetToGlobal();
+                Changed(); Refresh();
+            }, false, "\uE777"));
+            sp.Children.Add(resetAll);
+        }
 
         sp.Children.Add(Section("Covers"));
         sp.Children.Add(new TextBlock

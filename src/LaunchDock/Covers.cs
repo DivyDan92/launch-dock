@@ -126,7 +126,7 @@ public static class Covers
     public static async void FetchMissing()
     {
         if (fetching) return;
-        var want = Store.S.Groups.Where(g => g.TileStyle == "Covers").SelectMany(g => g.Items)
+        var want = Store.S.Groups.Where(g => g.Style == "Covers").SelectMany(g => g.Items)
             .Select(Store.App).OfType<AppEntry>()
             .Where(a => PathFor(a) == null && !Tried.Contains(a.Id)).ToList();
         if (want.Count == 0) return;

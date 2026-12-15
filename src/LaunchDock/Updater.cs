@@ -108,7 +108,8 @@ public static class Updater
 
     static void Prompt(Release r, bool fromButton)
     {
-        var notes = r.Notes.Trim();
+        // Markdown pictures in the notes are for the GitHub page; leave them out of the prompt.
+        var notes = System.Text.RegularExpressions.Regex.Replace(r.Notes, @"!\[[^\]]*\]\([^)]*\)", "").Trim();
         if (notes.Length > 700) notes = notes[..700].TrimEnd() + "…";
         var msg = $"Launch Dock {r.Version.ToString(3)} is available. You have {CurrentText}.\n\n" +
                   (notes.Length > 0 ? notes + "\n\n" : "") +
