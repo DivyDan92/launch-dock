@@ -133,7 +133,6 @@ public class MainWindow : Window
         tile = Store.TilePx();
         iconSize = Math.Round(tile * 0.49);
         gap = Math.Clamp(Math.Round(tile * 0.12), 12, 24);
-        if (!s.ShowNames) { tile -= Math.Round(tile * 0.15); }
         // Big tiles: show fewer per row so the launcher still fits on screen.
         int fitCols = (int)((SystemParameters.WorkArea.Width * 0.94 - 120) / (tile + gap));
         int cols = Math.Clamp(Math.Min(s.Columns, fitCols), 2, 14);
@@ -472,9 +471,11 @@ public class MainWindow : Window
         bool showBg = Store.S.ShowTileBackground;
         bool plateStyle = showBg && (T.Neon || shape == "Circle");
 
+        // Without names a square tile is a little smaller, so the icons sit tighter.
+        double side = r.Group.NamesShown ? tile : tile - Math.Round(tile * 0.15);
         var tileBorder = new Border
         {
-            Width = tile, Height = tile, Margin = new Thickness(gap / 2),
+            Width = side, Height = side, Margin = new Thickness(gap / 2),
             CornerRadius = new CornerRadius(shape == "Square" && showBg && !plateStyle ? 5 : Math.Max(16, tile * 0.17)),
             Background = plateStyle || !showBg ? Brushes.Transparent : T.TileBg,
             BorderBrush = plateStyle || !showBg ? Brushes.Transparent : T.TileBorder,
@@ -509,7 +510,7 @@ public class MainWindow : Window
         }
         else stack.Children.Add(icon);
 
-        if (Store.S.ShowNames)
+        if (r.Group.NamesShown)
         {
             stack.Children.Add(new TextBlock
             {
@@ -629,7 +630,7 @@ public class MainWindow : Window
             icon.Margin = new Thickness(0, th * 0.22, 0, 0);
             icon.Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.4, Color = Colors.Black };
             layer.Children.Add(icon);
-            if (!covers && Store.S.ShowNames)
+            if (!covers && r.Group.NamesShown)
             {
                 layer.Children.Add(new Border
                 {
@@ -657,7 +658,7 @@ public class MainWindow : Window
 
         var stack = new StackPanel();
         stack.Children.Add(card);
-        bool nameBelow = covers && Store.S.ShowNames;
+        bool nameBelow = covers && r.Group.NamesShown;
         if (nameBelow)
         {
             stack.Children.Add(new TextBlock
@@ -879,6 +880,12 @@ public class MainWindow : Window
             StyleEntry(g, "Tall"),
             StyleEntry(g, "Covers"),
             MenuEntry.Sep,
+            new("\uE8D2", "Show names", () =>
+            {
+                g.ShowNames = !g.NamesShown;
+                Store.Save();
+                Rebuild();
+            }) { Checked = g.NamesShown },
             new("\uE72C", "Look for covers again", () => { Covers.RetryAll(); Rebuild(); }),
             new("\uE713", "Settings", () => App.OpenSettings("Groups")),
         }, PlacementMode.MousePoint);

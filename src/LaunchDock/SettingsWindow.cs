@@ -259,7 +259,7 @@ public class SettingsWindow : Window
         sp.Children.Add(Row("Tile background", Toggle(s.ShowTileBackground, v => { s.ShowTileBackground = v; Changed(); }),
             "Turn off to show just the icon, with no tile behind it."));
         sp.Children.Add(Row("Tiles per row", Choice(Enumerable.Range(4, 9).Select(i => i.ToString()), s.Columns.ToString(), v => { s.Columns = int.Parse(v); Changed(); })));
-        sp.Children.Add(Row("Show app names", Toggle(s.ShowNames, v => { s.ShowNames = v; Changed(); })));
+        sp.Children.Add(Row("Show app names", Toggle(s.ShowNames, v => { s.ShowNames = v; Changed(); }), "Right-click a group to turn names on or off for that group only."));
 
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var hex in Theme.Accents)

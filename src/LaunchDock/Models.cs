@@ -30,6 +30,9 @@ public class Group
     public List<string> Items { get; set; } = new();
     /// <summary>"Square" (icon tiles), "Tall" (big icon on a colour gradient) or "Covers" (tall cover art).</summary>
     public string TileStyle { get; set; } = "Square";
+    /// <summary>Show app names in this group. Null means follow Settings › Appearance › Show app names.</summary>
+    public bool? ShowNames { get; set; }
+    public bool NamesShown => ShowNames ?? Store.S.ShowNames;
     public static readonly string[] Styles = { "Square", "Tall", "Covers" };
     public static string StyleLabel(string s) => s switch { "Tall" => "Tall tiles", "Covers" => "Covers", _ => "Square icons" };
     public static string NewId() => Guid.NewGuid().ToString("N")[..10];
