@@ -11,6 +11,13 @@ public static class Launcher
     {
         try
         {
+            if (a.IsWebsite)
+            {
+                // Opens in the default browser. Websites never run as administrator.
+                Process.Start(new ProcessStartInfo(a.Target) { UseShellExecute = true });
+                if (a.IsNew) { a.IsNew = false; Store.Save(); }
+                return true;
+            }
             ProcessStartInfo psi;
             bool isFile = !a.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
             if (a.RunAsAdmin && !isFile && a.ExePath != null)
@@ -58,6 +65,7 @@ public static class Launcher
 
     public static bool IsRunning(AppEntry a)
     {
+        if (a.IsWebsite) return false;
         try
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

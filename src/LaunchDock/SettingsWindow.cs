@@ -353,7 +353,7 @@ public class SettingsWindow : Window
     {
         var root = new DockPanel();
         var top = new StackPanel();
-        top.Children.Add(Header("Apps", "Choose which apps appear on the launcher and in which group. Apps the scan misses can be added with Browse."));
+        top.Children.Add(Header("Apps", "Choose which apps appear on the launcher and in which group. Apps the scan misses can be added with Browse, and websites with Add website."));
         var bar = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -364,9 +364,10 @@ public class SettingsWindow : Window
         searchWrap.Children.Add(placeholder);
         bar.Children.Add(searchWrap);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(Choice(new[] { "All apps", "On launcher", "Not on launcher", "New", "Added by Browse" }, appFilter, v => { appFilter = v; Refresh(); }, 170));
+        buttons.Children.Add(Choice(new[] { "All apps", "On launcher", "Not on launcher", "New", "Added by Browse", "Websites" }, appFilter, v => { appFilter = v; Refresh(); }, 170));
         buttons.Children.Add(new Border { Width = 10 });
         buttons.Children.Add(Btn(App.Scanning ? "Scanning…" : "Rescan", () => _ = App.RescanAsync(), false, ""));
+        buttons.Children.Add(Btn("Add website…", AddWebsite, false, "\uE774"));
         buttons.Children.Add(Btn("Browse…", BrowseForApps, true, ""));
         Grid.SetColumn(buttons, 1);
         bar.Children.Add(buttons);
@@ -387,6 +388,7 @@ public class SettingsWindow : Window
                 "Not on launcher" => q.Where(a => !onLauncher.Contains(a.Id)),
                 "New" => q.Where(a => a.IsNew),
                 "Added by Browse" => q.Where(a => a.Source == "Browsed"),
+                "Websites" => q.Where(a => a.IsWebsite),
                 _ => q,
             };
             var items = q.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -451,8 +453,9 @@ public class SettingsWindow : Window
             if (!string.IsNullOrWhiteSpace(n)) { a.Name = n; Changed(); Refresh(); }
         }));
         acts.Children.Add(IconBtn("", "Change icon", () => ChangeIcon(a)));
-        acts.Children.Add(IconBtn("", a.RunAsAdmin ? "Stop running as administrator" : "Run as administrator", () => { a.RunAsAdmin = !a.RunAsAdmin; Changed(false); Refresh(); }));
-        if (a.Source == "Browsed")
+        if (!a.IsWebsite)
+            acts.Children.Add(IconBtn("", a.RunAsAdmin ? "Stop running as administrator" : "Run as administrator", () => { a.RunAsAdmin = !a.RunAsAdmin; Changed(false); Refresh(); }));
+        if (a.UserAdded)
             acts.Children.Add(IconBtn("", "Remove from list", () => { Store.RemoveEverywhere(a.Id); Store.S.Apps.Remove(a.Id); Changed(); Refresh(); }));
         Grid.SetColumn(acts, 4);
         g.Children.Add(acts);
@@ -486,6 +489,15 @@ public class SettingsWindow : Window
             App.Dock.Rebuild();
             Refresh();
         }));
+        appFilter = "All apps";
+        appSearch = "";
+        Refresh();
+    }
+
+    void AddWebsite()
+    {
+        if (AddWebsiteWindow.Add(null, this) == null) return;
+        Changed();
         appFilter = "All apps";
         appSearch = "";
         Refresh();

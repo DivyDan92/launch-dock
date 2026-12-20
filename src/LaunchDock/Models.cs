@@ -20,6 +20,10 @@ public class AppEntry
     public bool OnDesktop { get; set; }
     public bool IsNew { get; set; }
     public bool Missing { get; set; }
+    /// <summary>A website bookmark: Target is the web address and the icon is the site's own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsWebsite => Source == "Website";
+    /// <summary>Added by hand (Browse or a website), so a rescan never marks it missing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool UserAdded => Source is "Browsed" or "Website";
 }
 
 public class Group
@@ -196,7 +200,7 @@ public static class Store
                 ex.ExePath = a.ExePath ?? ex.ExePath;
                 ex.Missing = false;
                 ex.OnDesktop |= a.OnDesktop;
-                if (ex.Source != "Browsed") ex.Source = a.Source;
+                if (!ex.UserAdded) ex.Source = a.Source;
             }
             else
             {
@@ -205,7 +209,7 @@ public static class Store
             }
         }
         foreach (var a in S.Apps.Values)
-            if (!seen.Contains(a.Id) && a.Source != "Browsed")
+            if (!seen.Contains(a.Id) && !a.UserAdded)
                 a.Missing = true;
 
         // Drop missing apps that are not on the launcher, so the list stays tidy.
