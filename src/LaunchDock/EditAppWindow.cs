@@ -14,6 +14,7 @@ public class EditAppWindow : Window
     readonly AppEntry app;
     readonly TextBox nameBox;
     readonly CheckBox adminBox;
+    readonly TextBox? urlBox;
     readonly Border preview;
     string? pendingIcon;
     bool iconChanged;
@@ -26,7 +27,7 @@ public class EditAppWindow : Window
         app = a;
         pendingIcon = a.CustomIcon;
         pendingCover = a.CustomCover;
-        Title = "Edit app";
+        Title = a.IsWebsite ? "Edit website" : "Edit app";
         Width = 460;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -51,7 +52,7 @@ public class EditAppWindow : Window
         var iconBtns = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         var choose = new Button { Content = "Choose an icon…", Padding = new Thickness(14, 6, 14, 6), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 190 };
         choose.Click += (_, _) => ChooseIcon();
-        var reset = new Button { Content = "Use the app's own icon", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 190 };
+        var reset = new Button { Content = a.IsWebsite ? "Use the site's own icon" : "Use the app's own icon", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 190 };
         reset.Click += (_, _) => { pendingIcon = null; iconChanged = true; ShowPreview(); };
         iconBtns.Children.Add(choose);
         iconBtns.Children.Add(reset);
@@ -90,8 +91,17 @@ public class EditAppWindow : Window
         nameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); };
         root.Children.Add(nameBox);
 
-        // admin
+        // web address (websites) or admin (apps)
         adminBox = new CheckBox { Content = "Always run as administrator", IsChecked = a.RunAsAdmin };
+        if (a.IsWebsite)
+        {
+            root.Children.Add(Label("Web address"));
+            urlBox = new TextBox { Text = a.Target };
+            urlBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); };
+            root.Children.Add(urlBox);
+        }
+        else
+        {
         root.Children.Add(adminBox);
         bool storeApp = a.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) && a.ExePath == null;
         root.Children.Add(new TextBlock
@@ -101,6 +111,7 @@ public class EditAppWindow : Window
                 : "Windows asks for permission each time it opens.",
             FontSize = 11.5, Opacity = 0.55, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(28, 2, 0, 0),
         });
+        }
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
         var ok = new Button { Content = "Save", MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -124,6 +135,11 @@ public class EditAppWindow : Window
         ImageSource? src = null;
         if (!iconChanged) src = Icons.Load(app.Id);
         else if (pendingIcon != null) src = Icons.Preview(pendingIcon);
+        else if (app.IsWebsite)
+        {
+            ShowSiteIcon();
+            return;
+        }
         else
         {
             src = Icons.Preview(app.Target);
@@ -143,6 +159,30 @@ public class EditAppWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
         }
+    }
+
+    int siteLookup;
+
+    /// <summary>Websites: fetch the site's own icon for the preview.</summary>
+    async void ShowSiteIcon()
+    {
+        int mine = ++siteLookup;
+        preview.Child = new TextBlock { Text = "…", FontSize = 28, Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var url = Favicons.Normalize(urlBox?.Text) ?? app.Target;
+        var img = await Favicons.Fetch(url);
+        if (mine != siteLookup || pendingIcon != null) return;
+        if (img != null)
+        {
+            var i = new Image { Source = img, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
+            preview.Child = i;
+        }
+        else
+            preview.Child = new TextBlock
+            {
+                Text = app.Name.Length > 0 ? app.Name[..1].ToUpperInvariant() : "?", FontSize = 34, FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
     }
 
     void ShowCover()
@@ -183,8 +223,19 @@ public class EditAppWindow : Window
     {
         var n = nameBox.Text.Trim();
         if (n.Length == 0) { nameBox.Focus(); return; }
+        if (urlBox != null)
+        {
+            var url = Favicons.Normalize(urlBox.Text);
+            if (url == null) { urlBox.Focus(); urlBox.SelectAll(); return; }
+            if (url != app.Target)
+            {
+                app.Target = url;
+                // A new address means a new site icon, unless the user picked their own.
+                if (pendingIcon == null) iconChanged = true;
+            }
+        }
         app.Name = n;
-        app.RunAsAdmin = adminBox.IsChecked == true;
+        if (!app.IsWebsite) app.RunAsAdmin = adminBox.IsChecked == true;
         if (iconChanged) app.CustomIcon = pendingIcon;
         if (coverChanged)
         {

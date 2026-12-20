@@ -831,7 +831,7 @@ public class MainWindow : Window
             new("\uE768", isCombo ? "Launch all" : "Open", () => ActivateItem(r.ItemId)),
         };
         if (app != null)
-            entries.Add(new("\uE70F", "Edit app…", () => WithDialog(() => { if (EditAppWindow.Edit(app)) { Rebuild(); App.SettingsWin?.Refresh(); } })));
+            entries.Add(new("\uE70F", app.IsWebsite ? "Edit website…" : "Edit app…", () => WithDialog(() => { if (EditAppWindow.Edit(app)) { Rebuild(); App.SettingsWin?.Refresh(); } })));
         else
             entries.Add(new("\uE8AC", "Rename", () => WithDialog(() => { if (AppActions.Rename(r.ItemId)) { Rebuild(); App.SettingsWin?.Refresh(); } })));
         if (combo != null)
@@ -852,7 +852,11 @@ public class MainWindow : Window
         })));
 
         entries.Add(MenuEntry.Sep);
-        if (app != null)
+        if (app != null && app.IsWebsite)
+        {
+            entries.Add(new("\uE8C8", "Copy web address", () => { try { Clipboard.SetText(app.Target); } catch { } }));
+        }
+        else if (app != null)
         {
             entries.Add(new("\uEA18", "Always run as administrator", () => { app.RunAsAdmin = !app.RunAsAdmin; Store.Save(); }) { Checked = app.RunAsAdmin });
             var loc = app.ExePath ?? (File.Exists(app.Target) ? app.Target : null);
@@ -886,6 +890,12 @@ public class MainWindow : Window
         {
             MenuEntry.Header(g.Name),
             new("\uE710", "Add apps…", () => App.OpenPicker(g)),
+            new("\uE774", "Add website…", () => WithDialog(() =>
+            {
+                if (AddWebsiteWindow.Add(g) == null) return;
+                Rebuild();
+                App.SettingsWin?.Refresh();
+            })),
             new("\uE8AC", "Rename group", () => WithDialog(() =>
             {
                 var n = InputDialog.Ask("Rename group", "Group name", g.Name);

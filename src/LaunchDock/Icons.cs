@@ -31,6 +31,11 @@ public static class Icons
                 else
                     bmp = GetShellImage(custom, 256);
             }
+            if (bmp == null && a.IsWebsite)
+            {
+                bmp = Task.Run(() => Favicons.Fetch(a.Target)).GetAwaiter().GetResult();
+                if (bmp == null) return;
+            }
             bmp ??= GetShellImage(a.Target, 256);
             if (bmp == null && a.ExePath != null) bmp = GetShellImage(a.ExePath, 256);
             if (bmp == null) return;
